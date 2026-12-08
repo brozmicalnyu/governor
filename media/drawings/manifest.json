@@ -1,0 +1,102 @@
+{
+ "we": [
+  "media/drawings/mosquito.png",
+  "media/drawings/swarm.png",
+  "media/drawings/larva.png"
+ ],
+ "hunt": [
+  "media/drawings/governor.png"
+ ],
+ "engine": [
+  "media/drawings/gear.png",
+  "media/drawings/piston.png",
+  "media/drawings/governor.png"
+ ],
+ "water": [
+  "media/drawings/droplet.png",
+  "media/drawings/ripples.png",
+  "media/drawings/larva.png"
+ ],
+ "forest": [
+  "media/drawings/tree.png",
+  "media/drawings/palm.png",
+  "media/drawings/roots.png"
+ ],
+ "clearing": [
+  "media/drawings/stump.png",
+  "media/drawings/roots.png"
+ ],
+ "line": [
+  "media/drawings/rails.png",
+  "media/drawings/loco.png"
+ ],
+ "blood": [
+  "media/drawings/blooddrop.png",
+  "media/drawings/veins.png"
+ ],
+ "fever": [
+  "media/drawings/thermometer.png",
+  "media/drawings/spiral.png"
+ ],
+ "count": [
+  "media/drawings/tally.png",
+  "media/drawings/abacus.png"
+ ],
+ "night": [
+  "media/drawings/moon.png",
+  "media/drawings/lantern.png"
+ ],
+ "tin": [
+  "media/drawings/ingot.png",
+  "media/drawings/tincan.png"
+ ],
+ "loss": [
+  "media/drawings/hole.png",
+  "media/drawings/falling.png"
+ ],
+ "work": [
+  "media/drawings/pickaxe.png",
+  "media/drawings/shovel.png"
+ ],
+ "gradient": [
+  "media/drawings/stairs.png",
+  "media/drawings/rails.png"
+ ],
+ "breath": [
+  "media/drawings/plume.png",
+  "media/drawings/lungs.png"
+ ],
+ "signal": [
+  "media/drawings/pole.png",
+  "media/drawings/spark.png"
+ ],
+ "heat": [
+  "media/drawings/sun.png",
+  "media/drawings/heatwaves.png"
+ ],
+ "land": [
+  "media/drawings/hills.png",
+  "media/drawings/rock.png"
+ ],
+ "light": [
+  "media/drawings/lantern.png",
+  "media/drawings/sun.png"
+ ],
+ "shade": [
+  "media/drawings/canopy.png",
+  "media/drawings/tree.png"
+ ],
+ "weight": [
+  "media/drawings/weight.png",
+  "media/drawings/scales.png"
+ ],
+ "body": [
+  "media/drawings/hand.png",
+  "media/drawings/ribs.png"
+ ],
+ "inside": [
+  "media/drawings/eye.png",
+  "media/drawings/skullface.png",
+  "media/drawings/lungs.png"
+ ]
+}

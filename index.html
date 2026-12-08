@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>THE GOVERNOR — Act 1</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Martian+Mono:wght@300;400&family=Arimo:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#0b0b0a; --bone:#e9e4d6; --ash:#8d887b; --signal:#c8a24a;
+  --serif:"IM Fell English","Iowan Old Style","Palatino Linotype",Georgia,serif;
+  --sc:"IM Fell English SC","IM Fell English",Georgia,serif;
+  --mono:"Martian Mono",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--ink);color:var(--bone);overflow:hidden}
+body{font-family:var(--serif)}
+
+/* ---------- stage: slit-scan canvas + drifting overlays, blended together ---------- */
+#stage{position:fixed;inset:0;background:#000;isolation:isolate;overflow:hidden}
+.cover{position:absolute;left:50%;top:50%;width:max(100vw,177.78vh);height:max(56.25vw,100vh);transform:translate(-50%,-50%)}
+#gl{filter:contrast(1.28) brightness(.94);animation:weave 7s steps(28) infinite}
+@keyframes weave{
+  0%{transform:translate(-50%,-50%) scale(1.02)}25%{transform:translate(calc(-50% - .6px),calc(-50% + .4px)) scale(1.02)}
+  50%{transform:translate(calc(-50% + .4px),calc(-50% - .5px)) scale(1.02)}75%{transform:translate(calc(-50% + .3px),calc(-50% + .6px)) scale(1.02)}
+  100%{transform:translate(-50%,-50%) scale(1.02)}}
+.ov{object-fit:cover;opacity:0;pointer-events:none;will-change:transform,opacity,filter}
+/* source videos must be rendered (not display:none) for frame callbacks to fire */
+#sources{position:fixed;left:0;top:0;width:4px;height:4px;overflow:hidden;opacity:.01;pointer-events:none}
+#sources video{width:4px;height:4px}
+body.nogl #gl{display:none}
+body.nogl #sources{inset:0;width:auto;height:auto;opacity:1;z-index:-1}
+body.nogl #sources video{display:none}
+body.nogl #sources video.active{display:block;position:absolute;left:50%;top:50%;width:max(100vw,177.78vh);height:max(56.25vw,100vh);transform:translate(-50%,-50%);filter:grayscale(1) contrast(1.3)}
+
+/* exposure flicker + vignette + grain */
+#flicker{position:fixed;inset:0;pointer-events:none;background:#000;opacity:.06;animation:flick .14s steps(2) infinite}
+@keyframes flick{0%{opacity:.03}50%{opacity:.09}100%{opacity:.05}}
+#vignette{position:fixed;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 48%,transparent 48%,rgba(0,0,0,.55) 82%,rgba(0,0,0,.92) 100%)}
+#grain{position:fixed;inset:-50%;pointer-events:none;opacity:.22;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  animation:grain .5s steps(6) infinite}
+@keyframes grain{0%{transform:translate(0,0)}20%{transform:translate(-4%,3%)}40%{transform:translate(3%,-5%)}
+  60%{transform:translate(-2%,6%)}80%{transform:translate(5%,2%)}100%{transform:translate(0,0)}}
+#scratch{position:fixed;inset:0;pointer-events:none}
+#flash{position:fixed;inset:0;background:#f2eee2;opacity:0;pointer-events:none;mix-blend-mode:screen}
+#flash.on{animation:flash .5s steps(3) forwards}
+@keyframes flash{0%{opacity:.85}40%{opacity:.25}70%{opacity:.5}100%{opacity:0}}
+
+/* ---------- 1-bit drawings: strobing marks and figures ---------- */
+#emoji{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.ebox{position:absolute;width:var(--s);height:var(--s);image-rendering:pixelated;image-rendering:crisp-edges;visibility:hidden}
+.ebox.on{visibility:visible}
+
+/* ---------- narration: classic Hong Kong burnt-in subtitles ---------- */
+#subs{position:fixed;left:0;right:0;bottom:4.5vh;display:flex;justify-content:center;pointer-events:none;padding:0 6vw;text-align:center}
+#subs .line{font-family:"Arimo","Arial Narrow",Arial,sans-serif;font-weight:700;font-size:clamp(1.2rem,2.7vw,2.4rem);
+  line-height:1.15;letter-spacing:-.005em;color:var(--voice,#fff);transform:scaleX(.93);max-width:60ch;
+  text-shadow:
+    -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000,
+    0 -2.5px 0 #000, 0 2.5px 0 #000, -2.5px 0 0 #000, 2.5px 0 0 #000,
+    1px 3px 2px rgba(0,0,0,.8);
+  filter:blur(.35px) contrast(1.1);visibility:hidden}
+#subs.on .line{visibility:visible}
+#subs .line em{font-style:normal}
+#glyph{display:inline-block;vertical-align:-.12em;margin-right:.45em;width:.85em;height:.85em;shape-rendering:crispEdges;
+  filter:drop-shadow(2px 2px 0 #000) drop-shadow(-2px -2px 0 #000) drop-shadow(2px -2px 0 #000) drop-shadow(-2px 2px 0 #000)}
+
+/* ---------- glossary themes: highlighted words in the subtitles ---------- */
+:root{--tin:#9cc3ff;--labour:#ff6b57;--disease:#ff7ad9;--land:#4fd1a5;--admin:#b39cff;--machine:#6fe0ff}
+#subs .kw{color:var(--k)}
+
+/* ---------- top bar + About / Glossary panels (the film keeps playing behind) ---------- */
+#bar{position:fixed;top:0;left:0;right:0;z-index:60;display:flex;gap:28px;padding:18px max(3vw,18px);
+  font:700 .9rem "Arimo",Arial,sans-serif;opacity:.55;transition:opacity .3s}
+#bar:hover,body.panelopen #bar{opacity:1}
+body.panelopen #subs,body.panelopen #emoji{visibility:hidden}
+body.panelopen #subs .line{visibility:hidden}
+#bar a{color:#8d887b;text-decoration:none}
+#bar a[aria-current=page]{color:var(--bone)}
+.panel{position:fixed;inset:0;z-index:50;background:rgba(11,11,10,.88);overflow-y:auto;display:none;
+  font:400 17px/1.6 "Arimo",Arial,sans-serif;color:var(--bone)}
+.panel.open{display:block}
+.panel .in{max-width:720px;margin:0 auto;padding:clamp(80px,12vh,140px) max(6vw,20px) 120px}
+.panel h1{font-weight:700;font-size:1.6rem;margin-bottom:32px}
+#about p{color:#b5b0a4;margin-bottom:1.1em}
+#about .v{font-weight:700}
+#glossary dt{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:40px;font-weight:700;font-size:1.15rem}
+#glossary dt .k{font-weight:400;font-size:.8rem;color:#8d887b}
+#glossary dd{margin-top:8px;color:#cfcabd}
+#glosscount{color:#8d887b;font-size:.9rem;margin:-16px 0 8px}
+#glossary dd .r{margin-top:8px;font-size:.85rem;color:#8d887b;font-style:italic}
+
+</style>
+</head>
+<body>
+<div id="sources"></div>
+<div id="stage"><canvas id="gl" class="cover" width="1280" height="720"></canvas></div>
+<canvas id="scratch"></canvas>
+<div id="flicker"></div><div id="vignette"></div><div id="grain"></div><div id="flash"></div>
+
+<div id="emoji"></div>
+<div id="subs"><div class="line" id="line"></div></div>
+
+<nav id="bar"><a href="#">1885</a><a href="#about">About</a><a href="#glossary">Glossary</a></nav>
+<section class="panel" id="about"><div class="in">
+<h1>The Governor</h1>
+<p>In 1885, the first railway of what became the Federated Malay States opened in Perak. It ran eight miles, from the tin fields of Taiping to the mangrove coast at Port Weld. It was paid for by a tax on the tin it carried.</p>
+<p>The line matters less for its length than for the standardized process it established. Before tin could become revenue, the people who dug and carried it had to become abstractions: gangs, daily strength, returns, a medical registry maintained within &ldquo;the usual figure.&rdquo; Once labour is a number, it can be costed, replaced and balanced against output. The miners&rsquo; tin paid for the railway. The railway, built by other workers brought from elsewhere, then became a permanent asset that made extraction faster. Each round of work turned into infrastructure that demanded more work. Here a way of thinking takes shape: land measured in chains, forest cleared as waste, people counted in gangs, and living labour turned into capital that outlasts the people who made it.</p>
+<p>Three voices ride the line, each a composite of many. <span class="v" style="color:#efe9da">The engineer</span> measures, and he half-sees what his figures omit. <span class="v" style="color:#e2a84b">The labourer</span> is the one being counted, and he speaks from inside a world where debt, weather and the dead don&rsquo;t keep to their places. <span class="v" style="color:#bccb4c">The mosquito</span> is neither for nor against the railway. It emerges directly from the cleared land, sustained by the very bodies that construct and maintain the line.</p>
+<p>The film takes its name from the centrifugal governor, the spinning device that keeps a steam engine at a steady speed by feeding its output back into its input. When a governor overcorrects, it begins to swing; engineers call this hunting. This film is edited as it plays by a simulated governor, and it hunts.</p>
+<p>Each visit is edited differently, and the film doesn&rsquo;t end. Leave it running. Words that recur in the narration are coloured, and their meanings are in the glossary.</p>
+</div></section>
+<section class="panel" id="glossary"><div class="in"><h1>Glossary</h1><p id="glosscount"></p><dl id="gloss"></dl></div></section>
+
+
+
+<script>
+/* ============================================================================
+   THE GOVERNOR — Act 1 web prototype
+   Scenes play through a WebGL slit-scan: the last ~3 s of frames live on the GPU
+   and each pixel is drawn from a different moment, set by a delay map.
+   Cartoon overlays drift, scale, flicker and blend over the top; some also
+   become "time ghosts" — their ink bends the delay map instead of being drawn.
+   Narration: three coloured voices chained by shared words; each line can
+   summon the overlay its words point to.
+   Each visitor gets a seed (hashed IP on the live site; per-browser locally).
+   Hidden keys: 0 plain · 1 radial · 2 slit · 3 rings · 4 sleepers · A auto
+         ↑/↓ deeper/shallower · F feedback off/smear/light/dark · [ ] feedback amount
+         N next scene · O overlay · E drawing burst · D big figure · L next line · V new visitor readout
+   ========================================================================== */
+
+const MANIFEST = {
+  // Base scenes (1280×720, looped). vp = vanishing point in uv (0,0 bottom-left).
+  scenes: [
+    { id:"act1A", src:"media/scenes/act1A.mp4", vp:[.56,.56] },
+    { id:"act1B", src:"media/scenes/act1B.mp4", vp:[.50,.53] },
+    { id:"act1C", src:"media/scenes/act1C.mp4", vp:[.50,.47] },
+    { id:"act1D", src:"media/scenes/act1D.mp4", vp:[.50,.52] },
+    { id:"act1E", src:"media/scenes/act1E.mp4", vp:[.50,.52] },
+  ],
+  // Overlays. bg = their background brightness (0–1), so ink can be found against it.
+  // modes = blend modes that suit them. tags = words in the narration that summon them.
+  overlays: [
+    // the mosquito's five pictures, one for each part of its voice
+    { id:"mosquito",  src:"media/overlays/mosquito.mp4",  bg:.66, modes:["multiply","difference","multiply"], tags:["we","fever"], voice:"mos" },
+    { id:"feeding",   src:"media/overlays/feeding.mp4",   bg:.58, modes:["multiply","difference","hard-light"], tags:["blood","inside"], voice:"mos" },
+    { id:"hills",     src:"media/overlays/hills.mp4",     bg:.32, modes:["multiply","soft-light","difference"], tags:["breath","heat","land"], voice:"mos",
+      filter:{ multiply:"grayscale(1) brightness(1.9) contrast(1.4)" } },   // grey sky lifted to white so only hills and breath darken
+    { id:"dance",     src:"media/overlays/dance.mp4",     bg:.57, modes:["multiply","difference","multiply"], tags:["count","night"], voice:"mos" },
+    { id:"passengers",src:"media/overlays/passengers.mp4",bg:.54, modes:["multiply","overlay","difference"], tags:["line","gradient"], voice:"mos" },
+    { id:"water",     src:"media/overlays/water.mp4",     bg:.46, modes:["multiply","hard-light","difference"], tags:["water","shade","light","clearing"] },
+    { id:"trees",     src:"media/overlays/trees.mp4",     bg:.05, modes:["screen","lighten","screen"],        tags:["forest","night","count"] },
+    { id:"ledger",    src:"media/overlays/ledger.mp4",    bg:.54, modes:["multiply","difference","multiply"], tags:["count","loss","weight"] },
+    { id:"heat",      src:"media/overlays/heat.mp4",      bg:.65, modes:["multiply","difference","overlay"],  tags:["fever","heat","body","inside"] },
+    { id:"pickaxes",  src:"media/overlays/pickaxes.mp4",  bg:.70, modes:["multiply","difference","hard-light"], tags:["work","clearing","land"] },
+    { id:"train",     src:"media/overlays/train.mp4",     bg:.62, modes:["multiply","overlay","difference"], tags:["line","gradient","engine"] },
+    { id:"telegraph", src:"media/overlays/telegraph.mp4", bg:.36, modes:["screen","soft-light","difference"], tags:["signal"] },
+    { id:"tin",       src:"media/overlays/tin.mp4",       bg:.28, modes:["screen","soft-light","luminosity"], tags:["tin","weight","light"] },
+    { id:"governor",  src:"media/overlays/governor.mp4",  bg:.22, modes:["screen","lighten","screen"],        tags:["hunt","engine"] },
+  ],
+  loopSeconds: 4,
+  // 1-bit drawings for each linking word (made by tools/drawings.py). They strobe and catch on the line's words.
+  drawings: {"we":["media/drawings/mosquito.png","media/drawings/swarm.png","media/drawings/larva.png"],"hunt":["media/drawings/governor.png"],"engine":["media/drawings/gear.png","media/drawings/piston.png","media/drawings/governor.png"],"water":["media/drawings/droplet.png","media/drawings/ripples.png","media/drawings/larva.png"],"forest":["media/drawings/tree.png","media/drawings/palm.png","media/drawings/roots.png"],"clearing":["media/drawings/stump.png","media/drawings/roots.png"],"line":["media/drawings/rails.png","media/drawings/loco.png"],"blood":["media/drawings/blooddrop.png","media/drawings/veins.png"],"fever":["media/drawings/thermometer.png","media/drawings/spiral.png"],"count":["media/drawings/tally.png","media/drawings/abacus.png"],"night":["media/drawings/moon.png","media/drawings/lantern.png"],"tin":["media/drawings/ingot.png","media/drawings/tincan.png"],"loss":["media/drawings/hole.png","media/drawings/falling.png"],"work":["media/drawings/pickaxe.png","media/drawings/shovel.png"],"gradient":["media/drawings/stairs.png","media/drawings/rails.png"],"breath":["media/drawings/plume.png","media/drawings/lungs.png"],"signal":["media/drawings/pole.png","media/drawings/spark.png"],"heat":["media/drawings/sun.png","media/drawings/heatwaves.png"],"land":["media/drawings/hills.png","media/drawings/rock.png"],"light":["media/drawings/lantern.png","media/drawings/sun.png"],"shade":["media/drawings/canopy.png","media/drawings/tree.png"],"weight":["media/drawings/weight.png","media/drawings/scales.png"],"body":["media/drawings/hand.png","media/drawings/ribs.png"],"inside":["media/drawings/eye.png","media/drawings/skullface.png","media/drawings/lungs.png"]},
+  voices: {
+    eng: { label:"Engineer", colour:"#efe9da", msPerWord:300 },   // bone white, measured
+    lab: { label:"Labourer", colour:"#e2a84b", msPerWord:210 },   // amber
+    mos: { label:"Mosquito", colour:"#bccb4c", msPerWord:120 },   // sickly yellow-green, quick
+  },
+  // Fragments. `w` = the words that link it to other fragments. The next line is
+  // chosen by sharing one of these with the line just shown. _x_ = italic.
+  fragments: [
+    // ---- engineer ----
+    {v:"eng", t:"One in eighty. The land did not know it.",          w:["gradient","land"]},
+    {v:"eng", t:"Unmeasured. Immense. Indifferent.",                  w:["forest","count"]},
+    {v:"eng", t:"I did not count the men. Not quite.",                w:["count","body"]},
+    {v:"eng", t:"I counted them as one counts revolutions.",          w:["count","engine"]},
+    {v:"eng", t:"The whole concern began to hunt.",                   w:["hunt","engine","fever"]},
+    {v:"eng", t:"Only information. I remember thinking that.",        w:["signal","inside"]},
+    {v:"eng", t:"Loss. It was a clean word.",                         w:["loss","water"]},
+    {v:"eng", t:"It converged.",                                      w:["loss","line"]},
+    {v:"eng", t:"What saves us is efficiency.",                       w:["work","engine"]},
+    {v:"eng", t:"God help me.",                                       w:["inside","night"]},
+    {v:"eng", t:"Drain the water. Clear the shade.",                  w:["water","clearing","shade"]},
+    {v:"eng", t:"A great weight, not yet learned.",                   w:["weight","forest"]},
+    {v:"eng", t:"Mile by mile. Our terrible arithmetic.",             w:["count","line"]},
+    {v:"eng", t:"The line did not need me.",                          w:["line","inside"]},
+    {v:"eng", t:"One day it would keep itself.",                      w:["line","engine"]},
+    {v:"eng", t:"Eight miles. A small figure, and yet the land kept coming.",            w:["land","count","line"]},
+    {v:"eng", t:"We laid the chain across the swamp, and the swamp accepted it, for the present.", w:["water","line","land"]},
+    {v:"eng", t:"The duty on tin paid for everything. I found that elegant, at the time.", w:["tin","count","weight"]},
+    {v:"eng", t:"The Resident asked how many. I gave him a figure; it seemed to satisfy us both.", w:["count","body"]},
+    {v:"eng", t:"At night the steam pump at the workings sounded like a man breathing in the next room.", w:["engine","night","breath","water"]},
+    {v:"eng", t:"Port Weld: mud at low tide, and at high tide, a monument.",             w:["water","line","land"]},
+    {v:"eng", t:"The Governor's people speak of order as if it were a kind of weather.", w:["hunt","engine","signal"]},
+    {v:"eng", t:"Everything was quiet. I took that for agreement.",                     w:["signal","inside"]},
+    {v:"eng", t:"The borrow pits filled with sky. I did not think of them again until the fever came.", w:["water","light","fever"]},
+    {v:"eng", t:"One must keep the thing turning at an even rate. That is all the work is, really.", w:["engine","hunt","work"]},
+    {v:"eng", t:"The forest stood back from the clearing like a crowd that had seen something.", w:["forest","clearing","inside"]},
+    {v:"eng", t:"When the hands failed, others were sent from Ceylon. I did not ask what \u201cfailed\u201d meant.", w:["work","body","loss","count"]},
+    // ---- labourer ----
+    {v:"lab", t:"The tin comes up grey. It goes away bright.",        w:["tin","light"]},
+    {v:"lab", t:"I wash the hill for a few grains.",                  w:["tin","water","work","land"]},
+    {v:"lab", t:"At night I taste metal.",                            w:["tin","night","body"]},
+    {v:"lab", t:"The forest comes down in the morning. By evening there is sky.", w:["clearing","forest","light"]},
+    {v:"lab", t:"The roots hold on longer than the trees.",           w:["clearing","forest","land"]},
+    {v:"lab", t:"Where the shade was, the water stands open.",        w:["shade","water","clearing"]},
+    {v:"lab", t:"I am somewhere behind my eyes.",                     w:["inside","fever","body"]},
+    {v:"lab", t:"The days have no edges now.",                        w:["inside","count"]},
+    {v:"lab", t:"I am lighter. Something is taking its share.",       w:["weight","loss","blood"]},
+    {v:"lab", t:"The fever speaks. It says _we_.",                    w:["fever","we","signal"]},
+    {v:"lab", t:"Cold at noon. Burning at dusk.",                     w:["fever","heat","night"]},
+    {v:"lab", t:"My blood went up into a cloud.",                     w:["blood","we"]},
+    {v:"lab", t:"In the cutting the earth bleeds water.",             w:["water","blood","work","land"]},
+    {v:"lab", t:"My hands open before the bell.",                     w:["work","body"]},
+    {v:"lab", t:"Forty days more. It was forty last month.",          w:["count","work"]},
+    {v:"lab", t:"The trees lean in to count us.",                     w:["forest","count","night","we"]},
+    {v:"lab", t:"The rails are warm at night. Something sleeps in them.", w:["line","heat","night"]},
+    {v:"lab", t:"The embankment is heavier each morning.",            w:["weight","line","loss","land"]},
+    {v:"lab", t:"Every night the tin grows back in the riverbed. Every morning we take it out again.", w:["tin","water","night","work"]},
+    {v:"lab", t:"My brother went into the mangrove to cut poles and came back speaking like the tide.", w:["water","forest","body"]},
+    {v:"lab", t:"The fever sits on my chest like a cat that has decided I am its house.", w:["fever","body","weight"]},
+    {v:"lab", t:"In the kongsi house we sleep in rows, and in the dark the rows never stop counting.", w:["count","night","body"]},
+    {v:"lab", t:"Out past the rice fields, the egrets walk behind the gang, waiting for whatever we turn over.", w:["work","land","count"]},
+    {v:"lab", t:"I owe forty days. The days owe me nothing.",                         w:["count","work","loss"]},
+    {v:"lab", t:"The elephants were let go. They still come at dusk to stand where the track bends.", w:["line","night","weight"]},
+    {v:"lab", t:"The Kapitan's ledger has my name in it twice. One of me is still at sea.", w:["count","water","inside"]},
+    // ---- mosquito ----
+    {v:"mos", t:"Three signs. Breath. Heat. Wet.",                    w:["breath","heat","water","signal"]},
+    {v:"mos", t:"The rest of the world is silent.",                   w:["signal","forest"]},
+    {v:"mos", t:"Uphill. Warmer. Warmer.",                            w:["gradient","heat"]},
+    {v:"mos", t:"They opened the forest for us.",                     w:["clearing","forest","we"]},
+    {v:"mos", t:"New water. Sun on it. We lay.",                      w:["water","shade","light"]},
+    {v:"mos", t:"At dusk the warm hills lie down.",                   w:["night","heat","body","land"]},
+    {v:"mos", t:"Inside them, a red river.",                          w:["blood","water","body","inside"]},
+    {v:"mos", t:"What they call fever, we call spring.",              w:["fever","we"]},
+    {v:"mos", t:"We do not hunt. We follow.",                         w:["hunt","gradient","we"]},
+    {v:"mos", t:"Each night, more of us.",                            w:["count","night","we"]},
+    {v:"mos", t:"They are building our country.",                     w:["line","work","we"]},
+    {v:"mos", t:"The hills are quieter now. Fewer breaths.",          w:["breath","loss","count"]},
+    {v:"mos", t:"We are rising from the mangrove, where the water is half salt.",     w:["we","water","forest"]},
+    {v:"mos", t:"They are opening the forest. Light is reaching the water. We are multiplying.", w:["we","clearing","forest","light","water"]},
+    {v:"mos", t:"Water standing in the borrow pits. Warm. Still. Ours.",               w:["water","heat","we"]},
+    {v:"mos", t:"We are carrying the fever from body to body, the way the line carries ore.", w:["fever","we","body","line"]},
+    {v:"mos", t:"We are not resisting. We are what the clearing makes.",               w:["we","clearing"]},
+  ],
+};
+
+/* ---------- seeded randomness ---------- */
+function hash32(str){let h=2166136261>>>0;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function shuffle(arr,rnd){const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+const pick=(arr,rnd)=>arr[Math.floor(rnd()*arr.length)];
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+
+async function getVisitorSeed(){
+  if(location.protocol.startsWith("http")){
+    try{const r=await fetch("/seed",{cache:"no-store"});if(r.ok){const j=await r.json();if(j.seed)return {seed:j.seed>>>0,source:"address",visitor:j.visitor??null}}}catch{}
+  }
+  let id=store.get("governor_visitor");
+  if(!id){id=Math.random().toString(36).slice(2);store.set("governor_visitor",id)}
+  return {seed:hash32(id),source:"local",visitor:null};
+}
+
+/* ---------- edition: everything a visitor's version is made of ---------- */
+const MODES=["plain","radial","slit","rings","sleepers"];
+let ED=null;
+function makeEdition(seed){
+  const rnd=mulberry(seed);
+  return {seed,rnd,
+    // narration temperament
+    follow:.72+rnd()*.24, cutBias:.6+rnd()*1.4, first:Math.floor(rnd()*MANIFEST.fragments.length),
+    used:new Set(),recent:[],history:[],lastLinks:[],prev:null,link:null,streak:0,shown:0,run:0,
+    // film temperament: scene order, how unsteady the governor is
+    sceneOrder:shuffle(MANIFEST.scenes.map((_,i)=>i),rnd), scenePos:0,
+    hunt:.25+rnd()*.7,            // how hard the depth swings (the governor hunting)
+    huntPeriod:3+rnd()*5,         // seconds per swing
+    overlayRate:.45+rnd()*.35,    // chance a line summons its overlay
+    code:seed.toString(16).padStart(8,"0").slice(0,6).toUpperCase()};
+}
+
+/* ============================================================================
+   VIDEO SOURCES
+   ========================================================================== */
+const sourcesEl=document.getElementById("sources");
+function makeVideo(src,parent){
+  const v=document.createElement("video");
+  v.src=src;v.muted=true;v.loop=true;v.playsInline=true;v.preload="auto";v.crossOrigin="anonymous";
+  parent.appendChild(v);return v;
+}
+const sceneVids=MANIFEST.scenes.map(s=>makeVideo(s.src,sourcesEl));
+let active=null,activeIdx=-1;           // current scene video
+let lastSceneT=0;
+
+/* ============================================================================
+   WEBGL SLIT-SCAN
+   A ring buffer of the last N frames (one channel — the footage is B&W) in a
+   texture array. The shader picks, per pixel, how many frames back to read.
+   ========================================================================== */
+const W=1280,H=720,N=72;                 // 72 frames = 3 s of history, ~66 MB of GPU memory
+const canvas=document.getElementById("gl");
+let ovTexBg=.5,gl=null,prog=null,U={},frameTex=null,ovTex=null,head=-1,filled=0,glOK=false;
+const VS=`#version 300 es
+in vec2 p;out vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}`;
+const FS=`#version 300 es
+precision highp float;precision highp sampler2DArray;
+uniform sampler2DArray uF;uniform sampler2D uO;
+uniform float uHead,uCount,uN,uDepth,uTime,uMode,uOvAmt,uOvBg,uAspect;uniform vec2 uVP;
+in vec2 v;out vec4 o;
+float at(vec2 uv,float back){
+  back=clamp(back,0.,uCount-1.);
+  float f=floor(back),t=back-f;
+  float l0=mod(uHead-f+uN,uN),l1=mod(uHead-f-1.+uN,uN);
+  return mix(texture(uF,vec3(uv,l0)).r,texture(uF,vec3(uv,l1)).r,t);
+}
+void main(){
+  vec2 uv=v;vec2 q=(uv-uVP)*vec2(uAspect,1.);float r=length(q);
+  float d=0.;
+  if(uMode>.5&&uMode<1.5)      d=clamp(r/.95,0.,1.);                       // radial: the edges lag, now at the vanishing point
+  else if(uMode>1.5&&uMode<2.5) d=uv.x;                                     // slit: time sweeps left to right
+  else if(uMode>2.5&&uMode<3.5) d=.5+.5*sin(r*16.-uTime*2.4);               // rings: the governor's pulse travelling outwards
+  else if(uMode>3.5)            d=fract(.07/(abs(uv.y-uVP.y)+.012)+uTime*.05);// sleepers: perspective bands, each its own moment
+  // time ghost: an overlay's ink pulls those pixels to the oldest frames
+  float ol=texture(uO,uv).r;
+  float ink=smoothstep(.10,.32,abs(ol-uOvBg))*uOvAmt;
+  d=mix(d,1.,ink);
+  float l=at(uv,d*uDepth*(uCount-1.));
+  o=vec4(vec3(l),1.);
+}`;
+// Feedback: each frame mixes with the previous output, pulled slightly towards the
+// vanishing point (so the smear streams outwards, the way the track does),
+// turned a hair, and pushed along the image's own edges.
+const FB_FS=`#version 300 es
+precision highp float;
+uniform sampler2D uCur,uPrev,uO;
+uniform float uK,uZoom,uRot,uDisp,uFbMode,uOvAmt,uOvBg,uAspect,uTime;uniform vec2 uVP;
+in vec2 v;out vec4 o;
+void main(){
+  vec2 uv=v;
+  vec2 q=(uv-uVP)*vec2(uAspect,1.);
+  float c=cos(uRot),s=sin(uRot);q=mat2(c,-s,s,c)*q*uZoom;
+  vec2 puv=q/vec2(uAspect,1.)+uVP;
+  vec2 px=vec2(1./1280.,1./720.)*2.;
+  float cur=texture(uCur,uv).r;
+  vec2 g=vec2(texture(uCur,uv+vec2(px.x,0.)).r-texture(uCur,uv-vec2(px.x,0.)).r,
+              texture(uCur,uv+vec2(0.,px.y)).r-texture(uCur,uv-vec2(0.,px.y)).r);
+  puv+=g*uDisp+vec2(sin(uv.y*40.+uTime*1.3),cos(uv.x*30.-uTime))*.0007*uDisp*40.;
+  float prev=texture(uPrev,clamp(puv,0.,1.)).r;
+  float ol=texture(uO,uv).r;
+  float ink=smoothstep(.10,.32,abs(ol-uOvBg))*uOvAmt;      // ghost ink smears harder
+  float k=clamp(uK+ink*.4,0.,.97);
+  float r;
+  if(uFbMode<1.5)      r=mix(cur,prev,k);                   // smear: everything drags
+  else if(uFbMode<2.5) r=max(cur,prev*(.55+.42*k));         // light trails: sky and sand streak
+  else                 r=min(cur,prev+(1.-k)*.55);          // dark trails: shadows and ink drag
+  o=vec4(vec3(r),1.);
+}`;
+let fbProg=null,FU={},rtTex=[],rtFbo=[],pp=0,slitFbo=null,slitTex=null;
+function makeTarget(){
+  gl.activeTexture(gl.TEXTURE4);
+  const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,W,H);
+  for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
+  for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+  const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+  gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  return [t,f];
+}
+function initGL(){
+  gl=canvas.getContext("webgl2",{antialias:false,alpha:false,premultipliedAlpha:false});
+  if(!gl)return false;
+  const sh=(t,src)=>{const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(s);return s};
+  prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,VS));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(prog);
+  if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw gl.getProgramInfoLog(prog);
+  gl.useProgram(prog);
+  const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const loc=gl.getAttribLocation(prog,"p");gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  for(const n of ["uF","uO","uHead","uCount","uN","uDepth","uTime","uMode","uOvAmt","uOvBg","uAspect","uVP"])U[n]=gl.getUniformLocation(prog,n);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  frameTex=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D_ARRAY,frameTex);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.R8,W,H,N);
+  for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D_ARRAY,p,gl.LINEAR);
+  for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D_ARRAY,p,gl.CLAMP_TO_EDGE);
+  ovTex=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,ovTex);
+  gl.texStorage2D(gl.TEXTURE_2D,1,gl.R8,960,540);
+  for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
+  for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+  gl.uniform1i(U.uF,0);gl.uniform1i(U.uO,1);gl.uniform1f(U.uN,N);gl.uniform1f(U.uAspect,W/H);
+  gl.viewport(0,0,W,H);
+  // feedback program
+  fbProg=gl.createProgram();gl.attachShader(fbProg,sh(gl.VERTEX_SHADER,VS));gl.attachShader(fbProg,sh(gl.FRAGMENT_SHADER,FB_FS));
+  gl.bindAttribLocation(fbProg,loc,"p");gl.linkProgram(fbProg);
+  if(!gl.getProgramParameter(fbProg,gl.LINK_STATUS))throw gl.getProgramInfoLog(fbProg);
+  for(const n of ["uCur","uPrev","uO","uK","uZoom","uRot","uDisp","uFbMode","uOvAmt","uOvBg","uAspect","uTime","uVP"])FU[n]=gl.getUniformLocation(fbProg,n);
+  gl.useProgram(fbProg);gl.uniform1i(FU.uCur,2);gl.uniform1i(FU.uPrev,3);gl.uniform1i(FU.uO,1);gl.uniform1f(FU.uAspect,W/H);
+  [slitTex,slitFbo]=makeTarget();
+  const ta=makeTarget(),tb=makeTarget();rtTex=[ta[0],tb[0]];rtFbo=[ta[1],tb[1]];
+  gl.useProgram(prog);
+  return true;
+}
+// push a new frame of the active scene into the ring
+function pushFrame(v){
+  if(!glOK||v.readyState<2)return;
+  try{
+    const next=(head+1)%N;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,next,W,H,1,gl.RED,gl.UNSIGNED_BYTE,v);
+    head=next;filled=Math.min(filled+1,N);
+  }catch(e){glFail(e)}
+}
+function pushOverlay(v){
+  if(!glOK||!v||v.readyState<2)return;
+  try{gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,ovTex);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,960,540,gl.RED,gl.UNSIGNED_BYTE,v);ovTexBg=ghost.def.bg}catch(e){}
+}
+function glFail(e){
+  console.warn("Slit-scan off:",e);glOK=false;document.body.classList.add("nogl");
+  }
+// one frame callback per decoded video frame, so no frame is missed or doubled
+function watchFrames(v){
+  if("requestVideoFrameCallback" in HTMLVideoElement.prototype){
+    const cb=()=>{if(v===active)pushFrame(v);v.requestVideoFrameCallback(cb)};
+    v.requestVideoFrameCallback(cb);
+  }else{
+    let last=-1;(function poll(){if(v===active&&v.currentTime!==last){last=v.currentTime;pushFrame(v)}requestAnimationFrame(poll)})();
+  }
+}
+sceneVids.forEach(watchFrames);
+
+/* ---------- the governor: depth swings with a seeded hunting oscillation ---------- */
+let modeLock=null,depthScale=1,mode=1;
+const FB_MODES=["off","smear","light","dark"];
+let fbMode=1,fbLock=null,fbScale=1,lastK=0,swingNow=0;
+const BASE_DEPTH={plain:0,radial:.75,slit:.9,rings:.4,sleepers:.6};
+let env=.5,envTarget=.5,ghost=null,ghostAmt=0;
+function depthNow(t){
+  // slow random walk on how much it hunts; the swing itself is a sine at the visitor's period
+  if(Math.random()<.004)envTarget=Math.random();
+  env+=(envTarget-env)*.01;
+  const swing=Math.sin(t*2*Math.PI/ED.huntPeriod);swingNow=swing;
+  return BASE_DEPTH[MODES[mode]]*depthScale*(1-ED.hunt*env*.5+ED.hunt*env*.5*swing);
+}
+let lastDepth=0;
+function draw(now){
+  const t=now/1000;
+  if(glOK&&ED&&filled>0){
+    const s=MANIFEST.scenes[activeIdx];
+    gl.useProgram(prog);
+    if(ghost)pushOverlay(ghost.v);
+    lastDepth=depthNow(t);
+    gl.uniform1f(U.uHead,head);gl.uniform1f(U.uCount,filled);gl.uniform1f(U.uDepth,lastDepth);
+    gl.uniform1f(U.uTime,t);gl.uniform1f(U.uMode,mode);gl.uniform2f(U.uVP,s.vp[0],s.vp[1]);
+    gl.uniform1f(U.uOvAmt,ghostAmt);gl.uniform1f(U.uOvBg,ovTexBg);
+    // 1. slit-scan into an offscreen texture
+    gl.useProgram(prog);gl.bindFramebuffer(gl.FRAMEBUFFER,slitFbo);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    // 2. feedback: mix with last output; the governor's hunting swing sets how much
+    const k=fbMode===0?0:Math.min(.94,fbScale*(.55+.3*ED.hunt*env*(.5+.5*swingNow)+(fbMode===1?0:.12)));
+    lastK=k;
+    const src=pp,dst=1-pp;
+    gl.useProgram(fbProg);gl.bindFramebuffer(gl.FRAMEBUFFER,rtFbo[dst]);
+    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,slitTex);
+    gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,rtTex[src]);
+    gl.uniform1f(FU.uK,k);gl.uniform1f(FU.uZoom,.988+.008*(1-ED.hunt));gl.uniform1f(FU.uRot,.0018*Math.sin(t*.23));
+    gl.uniform1f(FU.uDisp,fbMode===0?0:.004+.006*ED.hunt*env);gl.uniform1f(FU.uFbMode,fbMode);
+    gl.uniform1f(FU.uOvAmt,ghostAmt);gl.uniform1f(FU.uOvBg,ovTexBg);gl.uniform1f(FU.uTime,t);
+    gl.uniform2f(FU.uVP,s.vp[0],s.vp[1]);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    // 3. show it
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,rtFbo[dst]);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null);
+    gl.blitFramebuffer(0,0,W,H,0,0,W,H,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);
+    pp=dst;
+    gl.activeTexture(gl.TEXTURE0);gl.useProgram(prog);
+  }
+  requestAnimationFrame(draw);
+}
+
+/* ---------- scenes: hard cuts on the beat; the old scene drains out through the delay ---------- */
+const flash=document.getElementById("flash");
+let sceneTimer=null;
+async function cutTo(idx){
+  const v=sceneVids[idx];
+  try{v.currentTime=0;await v.play()}catch{}
+  const old=active;active=v;activeIdx=idx;
+  sceneVids.forEach(x=>x.classList.toggle("active",x===v));
+  if(old&&old!==v)old.pause();
+  lastSceneT=0;
+  if(!modeLock){const r=ED.rnd();mode=r<.08?0:1+Math.floor(ED.rnd()*4)}
+  if(!fbLock){const r=ED.rnd();fbMode=r<.12?0:r<.55?1:r<.8?2:3}
+  flash.classList.remove("on");void flash.offsetWidth;flash.classList.add("on");
+  if(started)burst(["line"],{n:3+Math.floor(Math.random()*4),spin:500,hold:260});
+  stamp();
+  // stay for 3–5 loops of 4 s (Act 1A is longer, so fewer)
+  const loops=3+Math.floor(ED.rnd()*3);
+  const dur=(v.duration&&isFinite(v.duration)?v.duration:4)*(idx===0?Math.max(1,loops/2):loops);
+  clearTimeout(sceneTimer);sceneTimer=setTimeout(nextScene,dur*1000);
+}
+function nextScene(){
+  ED.scenePos=(ED.scenePos+1)%ED.sceneOrder.length;
+  cutTo(ED.sceneOrder[ED.scenePos]);
+}
+sceneVids.forEach(v=>v.addEventListener("timeupdate",()=>{if(v!==active)return;if(v.currentTime<lastSceneT-.5){ED&&ED.run++;stamp()}lastSceneT=v.currentTime}));
+
+/* ============================================================================
+   OVERLAYS: flicker in and out, scale slowly, drift, each with its own blend.
+   Updated at 12 fps so they move "on twos", like drawn animation.
+   ========================================================================== */
+const stage=document.getElementById("stage");
+const OV=MANIFEST.overlays.map(def=>{
+  const v=makeVideo(def.src,stage);v.className="ov cover";
+  return {def,v,live:false};
+});
+const live=new Set();
+const FILTERS={
+  multiply:"grayscale(1) contrast(1.7) brightness(1.3)",      // background pushed to white, so only ink darkens
+  "hard-light":"grayscale(1) contrast(1.4) brightness(1.1)",
+  overlay:"grayscale(1) contrast(1.5)",
+  difference:"grayscale(1) contrast(1.4)",
+  screen:"grayscale(1) contrast(1.6) brightness(.8)",          // background crushed to black, so only light glows
+  lighten:"grayscale(1) contrast(1.8) brightness(.75)",
+  "soft-light":"grayscale(1) contrast(1.5)",
+  luminosity:"grayscale(1) contrast(1.3)",
+};
+const PEAK={multiply:.75,"hard-light":.5,overlay:.7,difference:.45,screen:.6,lighten:.55,"soft-light":.85,luminosity:.35};
+function summon(o,opts={}){
+  if(!o||o.live||live.size>=2)return false;
+  const r=ED.rnd;
+  const blend=opts.blend||pick(o.def.modes,r);
+  const life=7+r()*8;
+  // some overlays are also time ghosts; a few are only ghosts, felt in the footage but not seen
+  const ghostRoll=r();
+  const asGhost=!ghost&&glOK&&ghostRoll<.45;
+  const hidden=asGhost&&ghostRoll<.14;
+  Object.assign(o,{live:true,blend,life,born:performance.now(),
+    s0:.82+r()*.3,grow:1.12+r()*.4,dx:(r()-.5)*.12,dy:(r()-.5)*.08,rot:(r()-.5)*3,
+    peak:hidden?0:PEAK[blend]*(.75+r()*.35),asGhost});
+  o.v.style.mixBlendMode=blend;o.v.style.filter=(o.def.filter&&o.def.filter[blend])||FILTERS[blend];
+  try{o.v.currentTime=r()*Math.max(0,(o.v.duration||4)-1)}catch{}
+  o.v.play().catch(()=>{});
+  live.add(o);if(asGhost){ghost=o;ghostAmt=0}
+  stamp();return true;
+}
+function retire(o){o.live=false;o.v.style.opacity=0;o.v.pause();live.delete(o);if(ghost===o){ghost=null}stamp()}
+// overlay chosen by the words of the line just spoken
+function overlayFor(frag){
+  if(ED.rnd()>ED.overlayRate)return;
+  let best=null,score=0;
+  for(const o of OV){
+    if(o.live)continue;
+    let s=o.def.tags.filter(t=>frag.w.includes(t)).length+(o.def.voice===frag.v?1:0)+ED.rnd()*.5;
+    if(s>score&&s>=1){score=s;best=o}
+  }
+  if(best)summon(best);
+}
+let lastStep=0;
+function overlayTick(now){
+  // 12 fps, stepped
+  if(now-lastStep>=83){
+    lastStep=now;
+    for(const o of live){
+      const age=(now-o.born)/1000,u=age/o.life;
+      if(u>=1){retire(o);continue}
+      const envl=Math.min(1,age/1.4)*Math.min(1,(o.life-age)/2.2);           // in and out
+      const drop=Math.random()<.13?.06:(.55+Math.random()*.45);              // flicker: stutters and dropouts
+      o.v.style.opacity=(o.peak*envl*drop).toFixed(3);
+      const sc=o.s0*(1+(o.grow-1)*u);
+      o.v.style.transform=`translate(calc(-50% + ${(o.dx*u*100).toFixed(2)}vw),calc(-50% + ${(o.dy*u*100).toFixed(2)}vh)) scale(${sc.toFixed(4)}) rotate(${(o.rot*u).toFixed(2)}deg)`;
+      if(o===ghost)ghostAmt=envl*(Math.random()<.1?.3:1);
+    }
+    if(!ghost)ghostAmt*=.8;
+  }
+  requestAnimationFrame(overlayTick);
+}
+// if the screen has been quiet for a while, something drifts in on its own
+setInterval(()=>{if(ED&&started&&live.size===0&&Math.random()<.5)summon(pick(OV,Math.random))},6000);
+
+/* ============================================================================
+   NARRATION — word association between three coloured voices
+   ========================================================================== */
+const subs=document.getElementById("subs"),lineEl=document.getElementById("line");
+let lineTimer=null;
+const F=MANIFEST.fragments;
+function nextFragment(){
+  if(ED.prev===null){ED.link=null;return ED.first}
+  const prev=F[ED.prev];
+  if(ED.used.size>=F.length-4)ED.used=new Set(ED.recent);
+  const pool=F.map((f,i)=>i).filter(i=>!ED.used.has(i)&&!ED.recent.includes(i));
+  const jump=ED.rnd()>ED.follow;
+  let best=null,bestScore=-1,bestLink=null;
+  const lastHeard=v=>{const k=ED.history.indexOf(v);return k<0?6:k};
+  for(const i of pool){
+    const f=F[i];
+    const shared=f.w.filter(w=>prev.w.includes(w)&&!ED.lastLinks.includes(w));
+    const stale=f.w.filter(w=>prev.w.includes(w)&&ED.lastLinks.includes(w));
+    if(!jump&&shared.length===0&&stale.length===0)continue;
+    let s=shared.length*1.0+stale.length*.25+ED.rnd()*.9;
+    if(f.v!==prev.v)s+=ED.cutBias*.5;
+    if(f.v===prev.v&&ED.streak>=2)s-=2;
+    s+=Math.min(lastHeard(f.v),4)*.45;
+    if(s>bestScore){bestScore=s;best=i;const p=shared.length?shared:stale;bestLink=p.length?p[Math.floor(ED.rnd()*p.length)]:null}
+  }
+  if(best===null){best=pool[Math.floor(ED.rnd()*pool.length)];bestLink=null}
+  ED.link=bestLink;
+  return best;
+}
+/* glossary words: [pattern, theme] — longest first so "duty on tin" beats "tin" */
+const KEYWORDS=[   // [pattern, theme, glossary entry]
+  ["duty on tin","tin","Duty on tin"],["Port Weld","tin","Port Weld"],["steam pump","machine","Steam pump"],["borrow pits","land","Borrow pits"],
+  ["count(?:s|ed|ing)?","machine","The count"],["chains?","machine","Gunter's chain"],["Governor","machine","Governor"],["elephants","tin","Elephants"],
+  ["Resident","admin","Resident"],["Kapitan","admin","Kapitan Cina"],["kongsi","labour","Kongsi"],["Ceylon","labour","Ceylon Pioneer Corps"],
+  ["fever","disease","Fever"],["mangrove","land","Mangrove"],["clearing","land","Clearing"],["forest","land","Forest"],["tin","tin","Tin"]];
+const KW_RX=new RegExp("\\b("+KEYWORDS.map(k=>k[0]).join("|")+")\\b","gi");
+function keywordOf(word){for(const k of KEYWORDS)if(new RegExp("^(?:"+k[0]+")$","i").test(word))return k;return null}
+
+/* each visitor's glossary only holds the words they have actually seen in the subtitles */
+const SEEN_KEY="governor_glossary_seen";
+let SEEN=new Set();
+try{SEEN=new Set(JSON.parse(localStorage.getItem(SEEN_KEY)||"[]"))}catch(e){}
+function markSeen(names){let fresh=false;names.forEach(n=>{if(!SEEN.has(n)){SEEN.add(n);fresh=true}});
+  if(fresh){try{localStorage.setItem(SEEN_KEY,JSON.stringify([...SEEN]))}catch(e){}}}
+
+function render(text,hits=[]){
+  const html=text.replace(/_(.+?)_/g,"<em>$1</em>");
+  return html.split(/(<[^>]+>)/).map(part=>part.startsWith("<")?part:
+    part.replace(KW_RX,m=>{const k=keywordOf(m);if(!k)return m;hits.push(k[2]);return `<span class="kw" style="--k:var(--${k[1]})">${m}</span>`})).join("");
+}
+function showLine(i){
+  const f=F[i],v=MANIFEST.voices[f.v];
+  ED.streak=(ED.prev!==null&&F[ED.prev].v===f.v)?ED.streak+1:0;
+  ED.prev=i;ED.used.add(i);ED.recent=[i,...ED.recent].slice(0,6);ED.shown++;
+  ED.history=[f.v,...ED.history].slice(0,8);if(ED.link)ED.lastLinks=[ED.link,...ED.lastLinks].slice(0,2);
+  subs.style.setProperty("--voice",v.colour);subs.style.setProperty("--wordms",v.msPerWord+"ms");
+  const hits=[];
+  lineEl.innerHTML='<svg id="glyph" viewBox="0 0 8 8" aria-hidden="true"></svg>'+render(f.t,hits);
+  markSeen(hits);
+  drawGlyph(f.v,v.colour);
+  subs.classList.add("on");
+  ED.voice=v.label;overlayFor(f);stamp();
+  setTimeout(()=>{
+    const w=f.v==='mos'&&Math.random()<.5?['we',...f.w]:f.w;
+    const r=Math.random();
+    if(r<.06)popFigure(w);else burst(w);
+    if(Math.random()<.35)setTimeout(()=>burst(w,{n:2+Math.floor(Math.random()*5)}),300+Math.random()*900);
+  },120+Math.random()*500);
+  return f;
+}
+function hideLine(){subs.classList.remove("on")}
+
+/* ---------- narrator glyphs: 8×8 one-bit marks beside each line ---------- */
+let glyphTimer=null;
+const GLYPHS={
+  eng:["..####..","..####..","...##...","...##...","...##...","...##...",".######.","########"],   // rail cross-section
+  lab:[0,1,2,3,4,5,6,7].map(y=>[0,1,2,3,4,5,6,7].map(x=>((x%2===0&&x<7)||x===7-y)?"#":".").join(""))  // tally
+};
+function paintGlyph(rows,c){const glyphEl=document.getElementById("glyph");if(!glyphEl)return;glyphEl.innerHTML=rows.map((r,y)=>[...r].map((ch,x)=>ch==="#"?`<rect x="${x}" y="${y}" width="1" height="1" fill="${c}"/>`:"").join("")).join("")}
+function swarm(c){const g=Array.from({length:8},()=>Array(8).fill("."));for(let i=0;i<10;i++)g[Math.random()*8|0][Math.random()*8|0]="#";paintGlyph(g.map(r=>r.join("")),c)}
+function drawGlyph(voice,c){
+  clearInterval(glyphTimer);
+  if(voice==="mos"){swarm(c);glyphTimer=setInterval(()=>swarm(c),260)}   // the mosquito never settles
+  else paintGlyph(GLYPHS[voice],c);
+}
+function untilBeat(){const half=MANIFEST.loopSeconds/2;if(!active||active.paused)return 0;return (half-(active.currentTime%half))*1000}
+function narrate(){
+  if(!ED)return;
+  const f=showLine(nextFragment());
+  const v=MANIFEST.voices[f.v];
+  const words=f.t.split(" ").length;
+  const hold=1700+words*330;                      // on screen, then hard off
+  clearTimeout(lineTimer);
+  lineTimer=setTimeout(()=>{
+    hideLine();
+    lineTimer=setTimeout(()=>{lineTimer=setTimeout(narrate,untilBeat())},900+ED.rnd()*2200);
+  },hold);
+}
+
+/* ============================================================================
+   DRAWING STROBE — 1-bit marks that spin like slot machines (every 40–70 ms),
+   stall for a beat on the drawing of the words just spoken, then hard-cut out.
+   ========================================================================== */
+const EM=MANIFEST.drawings, EM_ALL=[...new Set(Object.values(EM).flat())];
+EM_ALL.forEach(u=>{for(const v of [u,u.replace("media/drawings/","media/drawings/small/")]){const i=new Image();i.src=v}});          // preload so the strobe never waits
+const emojiLayer=document.getElementById("emoji");
+const boxes=[];
+function emojiFor(words){
+  const pool=words.flatMap(w=>EM[w]||[]);
+  return pool.length?pool:EM_ALL;
+}
+// a burst: 1–6 boxes, in a strip, a cluster or scattered, staggered starts
+function burst(words,opts={}){
+  if(!ED)return;
+  const r=Math.random;
+  const n=Math.min(3,opts.n||1+Math.floor(r()*3));        // at most three at once
+  // two sizes: the 32-px set (most often) or the full 64-px set, both at 1:1 so pixels stay hard
+  const small=opts.full?false:r()<.65, size=small?32:64;
+  const sz=u=>small?u.replace("media/drawings/","media/drawings/small/"):u;
+  const gap=Math.round(size*.06);
+  // always the same place: a row anchored to the top-right corner, growing leftwards.
+  // a new burst replaces whatever is there, so they never pile up.
+  boxes.splice(0).forEach(b=>b.el.remove());
+  const targets=emojiFor(words).map(sz);
+  const blend=r()<.7?"normal":r()<.5?"difference":"screen";
+  const margin=Math.round(Math.min(innerWidth,innerHeight)*.045);
+  for(let i=0;i<n;i++){
+    const x=innerWidth-margin-(i+1)*size-i*gap, y=margin;
+    const el=document.createElement("img");
+    el.className="ebox";el.alt="";el.style.setProperty("--s",size+"px");el.style.left=x+"px";el.style.top=y+"px";el.style.mixBlendMode=blend;
+    emojiLayer.appendChild(el);
+    const now=performance.now(),delay=i*(30+r()*70);
+    boxes.push({el,start:now+delay,next:0,sz,
+      spin:opts.spin??(260+r()*700),            // how long it spins before stalling
+      hold:opts.hold??(160+r()*340),            // how long it stalls on the word
+      rate:38+r()*34,                           // ms per flicker
+      target:pick(targets,r),flick:r()<.25});   // some boxes stutter on and off while spinning
+  }
+}
+function emojiTick(now){
+  for(let i=boxes.length-1;i>=0;i--){
+    const b=boxes[i],age=now-b.start;
+    if(age<0)continue;
+    if(age>b.spin+b.hold){b.el.remove();boxes.splice(i,1);continue}
+    b.el.classList.add("on");
+    if(age<b.spin){
+      if(now>=b.next){
+        b.next=now+b.rate;
+        b.el.src=Math.random()<.18?b.target:b.sz(pick(EM_ALL,Math.random));
+        if(b.flick)b.el.style.visibility=Math.random()<.2?"hidden":"";
+      }
+    }else if(!b.locked){b.locked=true;b.el.src=b.target;b.el.style.visibility=""}
+  }
+  requestAnimationFrame(emojiTick);
+}
+requestAnimationFrame(emojiTick);
+// Large figure, rare: dead centre, one pass through a run of drawings on twos,
+// landing on the word's drawing, a brief hold, then gone.
+function popFigure(words){
+  const r=Math.random,scale=5,size=64*scale;
+  const pool=emojiFor(words),target=pick(pool,r);
+  const seq=[...Array(5+Math.floor(r()*4))].map(()=>pick(EM_ALL,r)).concat([target]);
+  const el=document.createElement("img");el.className="ebox on";el.alt="";el.src=seq[0];
+  el.style.setProperty("--s",size+"px");
+  el.style.left=Math.round((innerWidth-size)/2)+"px";el.style.top=Math.round((innerHeight-size)/2-innerHeight*.06)+"px";
+  el.style.mixBlendMode=r()<.7?"normal":"difference";
+  emojiLayer.appendChild(el);
+  let i=0;
+  (function step(){
+    i++;
+    if(i<seq.length){el.src=seq[i];setTimeout(step,83)}           // one cycle at 12 fps
+    else setTimeout(()=>el.remove(),500+r()*500);                  // land, hold, cut
+  })();
+}
+
+// stray single boxes between lines, faster and rarer when the governor is calm
+function idle(){
+  if(started&&ED){
+    const w=Math.random()<.6&&ED.prev!==null?F[ED.prev].w:[];
+    burst(w,{n:1+Math.floor(Math.random()*4)});
+  }
+  setTimeout(idle,500+Math.random()*1600);
+}
+setTimeout(idle,2000);
+
+/* ---------- scratches ---------- */
+const sc=document.getElementById("scratch"),sx=sc.getContext("2d");
+function fit(){sc.width=innerWidth;sc.height=innerHeight}addEventListener("resize",fit);fit();
+(function scratches(){
+  sx.clearRect(0,0,sc.width,sc.height);
+  const n=Math.random()<.35?1+Math.floor(Math.random()*2):0;
+  for(let i=0;i<n;i++){const x=Math.random()*sc.width;sx.strokeStyle=`rgba(240,236,224,${.05+Math.random()*.12})`;sx.lineWidth=Math.random()*1.4;
+    sx.beginPath();sx.moveTo(x,0);sx.lineTo(x+(Math.random()-.5)*14,sc.height);sx.stroke()}
+  if(Math.random()<.04){sx.fillStyle="rgba(0,0,0,.5)";const r=2+Math.random()*7;sx.beginPath();sx.arc(Math.random()*sc.width,Math.random()*sc.height,r,0,7);sx.fill()}
+  setTimeout(()=>requestAnimationFrame(scratches),42);
+})();
+
+/* ---------- readout ---------- */
+let SEEDINFO=null;
+function stamp(){}   // no on-screen readout
+
+/* ---------- About / Glossary panels: the film keeps running underneath ---------- */
+const GLOSS=[
+ ["Borrow pits","land","Earthworks · Disease ecology",
+  "In railway engineering, a borrow pit is an excavation from which earth is 'borrowed' to build up an embankment. Along tropical lines these pits filled with rain and seepage, forming the still, sunlit water that several Anopheles species favour. Early twentieth-century malariologists working in the Federated Malay States and British India identified borrow pits and obstructed drainage beside new railways and canals as sources of epidemic malaria among construction gangs. The infrastructure produced its own ecology, and with it, its own disease.",
+  "Malcolm Watson, The Prevention of Malaria in the Federated Malay States (1911)."],
+ ["Ceylon Pioneer Corps","labour","Labour · 1882–1885",
+  "A labour force maintained by the colonial government of Ceylon for public works. Construction of the Taiping–Port Weld line began in 1882 and was halted by a shortage of workers. At the request of the Straits Settlements government, acting for Perak, detachments of the Corps were lent to finish the work, and the line opened in June 1885. The Corps was used again on the Kuala Lumpur–Klang line in 1886. Its use marks the early reliance of Malayan railways on labour from South Asia, later organised through kangany recruitment and indenture.",
+  "Amarjit Kaur, Bridge and Barrier: Transport and Communications in Colonial Malaya, 1870–1957 (1985); Kernial Singh Sandhu, Indians in Malaya (1969)."],
+ ["Clearing","land","Land use · Disease ecology",
+  "The removal of forest for mines, track and plantations. Its effect on malaria was not uniform. On the coastal plain, clearing and drainage could reduce breeding; in the foothills, clearing let sunlight onto streams and seepages, the preferred habitat of Anopheles maculatus, and malaria increased sharply. Malcolm Watson's work around Klang from 1901 established this distinction and led to 'species sanitation': controlling the particular mosquito rather than the swamp in general. The railway's own clearing thus helped make the conditions for the disease that afflicted its workers.",
+  "Malcolm Watson, The Prevention of Malaria in the Federated Malay States (1911)."],
+ ["The count","machine","Administrative practice",
+  "Colonial administration rendered labour as figures: gangs, daily strength, returns, mortality and the sick list, compiled into annual reports for the Colonial Office. Scholars describe this as making a population 'legible', reducing people and land to standardised, countable units that a distant authority can act on. The count is the first operation the machine performs on people: once a gang is a number, it can be balanced against cost, replaced, and held within a 'usual figure'.",
+  "James C. Scott, Seeing Like a State (1998); Timothy Mitchell, Rule of Experts (2002)."],
+ ["Duty on tin","tin","Revenue · Finance",
+  "Perak's colonial administration was expected to pay for itself, and its main revenue was the export duty on tin, most of which was mined by Chinese enterprises. The Taiping–Port Weld line was financed by an additional levy on tin exports, raised by the Resident Hugh Low with the agreement of the Chinese mining community, not by a loan from London. Later Federated Malay States railways were likewise built largely from state revenues. The commodity paid for the infrastructure that accelerated its own extraction.",
+  "Wong Lin Ken, The Malayan Tin Industry to 1914 (1965); Amarjit Kaur, Bridge and Barrier (1985)."],
+ ["Elephants","tin","Transport",
+  "Before the railway, tin from the Larut fields reached the coast by elephant, by river boat, and along rough roads of timber lashed with rattan built under the district chief Ngah Ibrahim. Transport and river tolls were also sources of income and control for Malay chiefs. The railway, administered by the colonial state, replaced these routes and moved control of the tin's movement into British hands.",
+  "Khoo Kay Kim, The Western Malay States, 1850–1873 (1972); Amarjit Kaur, Bridge and Barrier (1985)."],
+ ["Fever","disease","Medicine · Disease",
+  "Malaria, caused by Plasmodium parasites and transmitted by Anopheles mosquitoes. When the line was built in 1882–85, the cause was not yet known: fever was attributed to 'miasma', bad air rising from swamps and disturbed earth. Ronald Ross demonstrated mosquito transmission in 1897. People raised in endemic areas acquired partial immunity in childhood; labourers brought in from elsewhere did not, and suffered disproportionately. Malaria remained the principal cause of death among railway and estate workers in Malaya into the twentieth century.",
+  "Malcolm Watson, The Prevention of Malaria in the Federated Malay States (1911)."],
+ ["Forest","land","Land · Administration",
+  "The lowland tropical forest of the Perak plain. In colonial land administration, uncultivated forest was generally treated as state land, available for alienation, concession or clearance, regardless of its use by Orang Asli and Malay communities for shifting cultivation and forest produce. The forest appears in the survey only as what must be crossed or removed, which is why it is what the survey cannot measure.",
+  "Jeyamalar Kathirithamby-Wells, Nature and Nation: Forests and Development in Peninsular Malaysia (2005)."],
+ ["Gunter's chain","machine","Measurement",
+  "A surveying chain of 100 links, 66 feet long, devised by the English mathematician Edmund Gunter around 1620. Eighty chains make a mile; ten square chains make an acre. It was the standard instrument of British land and railway survey across the empire, which is why the Taiping–Port Weld line was recorded as eight miles and six chains. The chain made ground divisible and saleable: the survey turned land into a grid before the rails were laid on it.",
+  "Matthew H. Edney, Mapping an Empire: The Geographical Construction of British India, 1765–1843 (1997)."],
+ ["Governor","machine","Person · Mechanism",
+  "Two meanings. Sir Frederick Weld (1823–1891), formerly Premier of New Zealand and Governor of Western Australia and Tasmania, was Governor of the Straits Settlements from 1880 to 1887. He proposed the line after visiting Taiping in 1881, and the terminus was named after him. The centrifugal governor, adapted by James Watt for the steam engine around 1788, uses spinning weights to hold an engine's speed steady by feeding its output back into its input. James Clerk Maxwell's paper 'On Governors' (1868) is a founding text of control theory, and Norbert Wiener took the word 'cybernetics' from the same Greek root, kybernetes, 'steersman'. When a governor overcorrects, it oscillates; engineers call this hunting.",
+  "Otto Mayr, The Origins of Feedback Control (1970); Norbert Wiener, Cybernetics (1948)."],
+ ["Kapitan Cina","admin","Title · Indirect rule",
+  "A headman appointed by a ruling power to govern a Chinese community, a system used by the Portuguese and Dutch in Melaka and Batavia and adopted by the British. In 1874, as the Larut Wars ended, Governor Andrew Clarke made Chung Keng Quee of the Hai San and Chin Ah Yam of the Ghee Hin Kapitans of Perak, and both later sat on the Perak State Council. The office turned leaders of armed mining societies into intermediaries of colonial order.",
+  "C. Northcote Parkinson, British Intervention in Malaya, 1867–1877 (1960); Khoo Kay Kim, The Western Malay States (1972)."],
+ ["Kongsi","labour","Organisation",
+  "From Hokkien, roughly 'public company' or 'shared management'. A kongsi pooled capital and labour in shares, and was at once a business partnership, a brotherhood and a mutual-aid society. In the tin fields, kongsis recruited, financed, housed and disciplined miners; many overlapped with sworn brotherhoods such as the Hai San and Ghee Hin, which colonial officials called 'secret societies'. Some historians read the kongsi as a form of self-government that colonial states set out to dismantle.",
+  "Wang Tai Peng, The Origins of Chinese Kongsi (1994); Carl A. Trocki, Opium and Empire (1990)."],
+ ["Mangrove","land","Ecology",
+  "Tidal forest of the Perak coast, among the most extensive on the peninsula, at the mouth of the river where Port Weld was built. It was later reserved and managed for charcoal and timber poles, and the Matang mangroves are often cited as one of the longest continuously managed mangrove forests in the world. Its brackish pools breed Anopheles sundaicus, the principal coastal malaria vector. The railway's terminus stood on ground that was half land, half sea.",
+  "J. G. Watson, Mangrove Forests of the Malay Peninsula (1928)."],
+ ["Port Weld","tin","Place · 1885",
+  "The coastal terminus of the line, now Kuala Sepetang, named after Governor Frederick Weld. Taiping, the mining town, was the inland end. From Port Weld, tin was shipped by steamer to Penang for smelting and export. The line, about eight miles long, opened on 1 June 1885 as the first railway of what became the Federated Malay States Railways. Passenger services ended and the track was removed in the 1980s; a station signboard remains.",
+  "Amarjit Kaur, Bridge and Barrier (1985)."],
+ ["Resident","admin","Office · Colonial rule",
+  "A British officer installed under the Pangkor Treaty of 1874, whose advice the Sultan of Perak was obliged to follow in all matters except Malay religion and custom. In practice the Resident controlled revenue and administration. The first Resident, J. W. W. Birch, was killed in 1875, which led to the Perak War. Hugh Low, Resident from 1877 to 1889, worked through a State Council of Malay chiefs and Chinese Kapitans, and raised the money for the railway. The residential system became the model for the Federated Malay States in 1896.",
+  "Emily Sadka, The Protected Malay States, 1874–1895 (1968)."],
+ ["Steam pump","machine","Technology · 1878",
+  "A portable, steam-powered centrifugal pump, introduced to the Perak tin fields in 1878 under Hugh Low. Alluvial mines flooded constantly; before steam, water was lifted by chain pumps driven by waterwheels or by human labour. Steam pumping allowed deeper open-cast workings and greater output, and marked the start of mechanisation in Malayan tin mining. Steam reached the tin fields before the railway did.",
+  "Wong Lin Ken, The Malayan Tin Industry to 1914 (1965)."],
+ ["Tin","tin","Commodity",
+  "Larut, in northern Perak, held rich alluvial tin. From 1848 its chief, Long Ja'afar, encouraged Chinese miners, and Penang merchants financed rapid expansion. Rival mining societies fought four wars over the fields between 1861 and 1874, and Britain used the disorder to intervene through the Pangkor Treaty. Demand came largely from the tinplate industry, which supplied the cans of a new industrial food system. By the 1880s the Malay states were among the world's leading producers, and the railway was built to carry the tin to the coast.",
+  "Wong Lin Ken, The Malayan Tin Industry to 1914 (1965); Khoo Kay Kim, The Western Malay States (1972)."]
+];
+(function(){
+  const list=GLOSS.slice().sort((a,b)=>a[0].replace(/^The /,"").localeCompare(b[0].replace(/^The /,"")));
+  window.renderGlossary=()=>{
+    const mine=list.filter(e=>SEEN.has(e[0]));
+    document.getElementById("glosscount").textContent=mine.length
+      ?`${mine.length} of ${list.length} words encountered. Keep watching to find the rest.`
+      :"Nothing yet. Words coloured in the subtitles will gather here as you watch.";
+    document.getElementById("gloss").innerHTML=mine.map(([n,t,k,d,r])=>
+      `<dt style="color:var(--${t})">${n}<span class="k">${k}</span></dt><dd><p>${d}</p><p class="r">${r}</p></dd>`).join("");
+  };
+  const route=()=>{
+    const h=location.hash.slice(1);
+    for(const id of ["about","glossary"])document.getElementById(id).classList.toggle("open",id===h);
+    document.body.classList.toggle("panelopen",h==="about"||h==="glossary");
+    document.querySelectorAll("#bar a").forEach(a=>{
+      const on=a.getAttribute("href")===(h==="about"||h==="glossary"?"#"+h:"#");
+      on?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current")});
+    if(h==="glossary")renderGlossary();
+    if(h==="about"||h==="glossary")document.getElementById(h).scrollTop=0;
+  };
+  addEventListener("hashchange",route);route();
+  addEventListener("keydown",e=>{if(e.key==="Escape"&&document.body.classList.contains("panelopen")){location.hash="";}});
+})();
+
+/* ---------- start ---------- */
+let started=false;
+async function boot(seedOverride){
+  SEEDINFO=seedOverride||await getVisitorSeed();
+  ED=makeEdition(SEEDINFO.seed);
+    stamp();
+}
+try{glOK=initGL()}catch(e){console.warn(e);glOK=false}
+if(!glOK)document.body.classList.add("nogl");
+if(location.protocol==="file:"){glOK=false;document.body.classList.add("nogl");console.warn("Opened as a file: slit-scan off. Run serve.bat instead.")}
+requestAnimationFrame(draw);requestAnimationFrame(overlayTick);
+
+async function start(){
+  if(started)return;started=true;
+  await cutTo(ED.sceneOrder[0]);
+  setTimeout(narrate,2500);
+}
+function newVisitor(){
+  const id=Math.random().toString(36).slice(2);store.set("governor_visitor",id);
+  SEEN=new Set();try{localStorage.removeItem(SEEN_KEY)}catch(e){}
+  clearTimeout(lineTimer);hideLine();[...live].forEach(retire);
+  SEEDINFO={seed:hash32(id),source:"local",visitor:null};ED=makeEdition(SEEDINFO.seed);
+    if(started){cutTo(ED.sceneOrder[0]);setTimeout(narrate,1500)}
+}
+addEventListener("keydown",e=>{
+  if(!ED||document.body.classList.contains("panelopen"))return;
+  const k=e.key.toLowerCase();
+  if(k>="0"&&k<="4"){modeLock=true;mode=+k}
+  else if(k==="a"){modeLock=null;fbLock=null}
+  else if(k==="f"){fbLock=true;fbMode=(fbMode+1)%4}
+  else if(k==="["){fbScale=Math.max(0,fbScale-.1)}
+  else if(k==="]"){fbScale=Math.min(1.3,fbScale+.1)}
+  else if(e.key==="ArrowUp"){depthScale=Math.min(1.6,depthScale+.1)}
+  else if(e.key==="ArrowDown"){depthScale=Math.max(0,depthScale-.1)}
+  else if(k==="n"&&started){nextScene()}
+  else if(k==="o"&&started){summon(pick(OV.filter(o=>!o.live),Math.random))}
+  else if(k==="v"){newVisitor()}
+  else if(k==="e"&&started){burst(ED.prev!==null?F[ED.prev].w:[],{n:7})}
+  else if(k==="d"&&started){popFigure(ED.prev!==null?F[ED.prev].w:[])}
+  else if(k==="l"&&started){clearTimeout(lineTimer);hideLine();setTimeout(narrate,200)}
+  else return;
+  e.preventDefault();stamp();
+});
+boot().then(start);
+</script>
+</body>
+</html>

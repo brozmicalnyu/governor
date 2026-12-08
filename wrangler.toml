@@ -1,0 +1,15 @@
+name = "the-governor"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "."
+binding = "ASSETS"
+
+# Optional: count unique visitors. Create with `npx wrangler kv namespace create VISITS`
+# and paste the id below, then uncomment.
+# [[kv_namespaces]]
+# binding = "VISITS"
+# id = "<your-kv-id>"
+
+# Set the salt as a secret, not here:  npx wrangler secret put SALT

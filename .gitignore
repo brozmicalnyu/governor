@@ -1,0 +1,7 @@
+# local backups (revert points stay on your disk, not online)
+_backup*/
+# audio was removed from the piece
+media/audio/
+# Windows clutter
+Thumbs.db
+desktop.ini
